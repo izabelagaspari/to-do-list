@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>To Do List</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 min-h-screen font-sans p-6">
+  <div class="max-w-5xl mx-auto">
+    <header class="flex items-center justify-between mb-6">
+      <h1 class="text-2xl font-bold">To Do List</h1>
+      <div class="flex items-center gap-4">
+        <div id="clock" class="font-mono text-lg"></div>
+        <button id="btnNew" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded shadow">Nova Tarefa</button>
+      </div>
+    </header>
+
+
+    <section class="mb-4 flex items-center gap-3">
+      <label class="text-sm">Filtrar:</label>
+      <select id="filterStatus" class="border rounded p-2">
+        <option value="all">Todas</option>
+        <option value="pending">Pendentes</option>
+        <option value="done">Concluídas</option>
+      </select>
+    </section>
+
+
+    <div class="bg-white shadow rounded overflow-x-auto">
+      <table class="min-w-full text-left">
+        <thead class="bg-slate-100">
+          <tr>
+            <th class="px-4 py-3">Título</th>
+            <th class="px-4 py-3">Descrição</th>
+            <th class="px-4 py-3">Data de Criação</th>
+            <th class="px-4 py-3">Situação</th>
+            <th class="px-4 py-3">Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tasksTbody" class="divide-y"></tbody>
+      </table>
+    </div>
+
+    <p id="emptyState" class="mt-4 text-center text-slate-500 hidden">Nenhuma tarefa encontrada.</p>
+  </div>
+
+
+  <div id="modalNew" class="fixed inset-0 bg-black/50 flex items-center justify-center hidden z-50">
+    <div class="bg-white rounded-lg w-full max-w-lg p-6 shadow-lg">
+      <h2 class="text-xl font-semibold mb-4">Nova Tarefa</h2>
+      <form id="formNew" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium mb-1">Título</label>
+          <input id="inputTitle" type="text" required class="w-full border rounded p-2" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1">Descrição</label>
+          <textarea id="inputDesc" rows="4" class="w-full border rounded p-2"></textarea>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" id="btnCancelNew" class="px-4 py-2 rounded border">Cancelar</button>
+          <button type="submit" class="px-4 py-2 rounded bg-blue-600 text-white">Salvar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+
+  <div id="modalConfirm" class="fixed inset-0 bg-black/50 flex items-center justify-center hidden z-50">
+    <div class="bg-white rounded-lg w-full max-w-md p-6 shadow-lg">
+      <h3 id="confirmTitle" class="text-lg font-semibold mb-2">Confirmação</h3>
+      <p id="confirmMsg" class="mb-4">Deseja realmente excluir esta tarefa?</p>
+      <div class="flex justify-end gap-2">
+        <button id="btnCancelConfirm" class="px-4 py-2 rounded border">Cancelar</button>
+        <button id="btnOkConfirm" class="px-4 py-2 rounded bg-red-600 text-white">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+
+    const STORAGE_KEY = 'todo.tasks.v1'
+
+
+    const btnNew = document.getElementById('btnNew')
+    const modalNew = document.getElementById('modalNew')
+    const formNew = document.getElementById('formNew')
+    const inputTitle = document.getElementById('inputTitle')
+    const inputDesc = document.getElementById('inputDesc')
+    const btnCancelNew = document.getElementById('btnCancelNew')
+
+    const tasksTbody = document.getElementById('tasksTbody')
+    const filterStatus = document.getElementById('filterStatus')
+    const emptyState = document.getElementById('emptyState')
+
+    const modalConfirm = document.getElementById('modalConfirm')
+    const confirmTitle = document.getElementById('confirmTitle')
+    const confirmMsg = document.getElementById('confirmMsg')
+    const btnCancelConfirm = document.getElementById('btnCancelConfirm')
+    const btnOkConfirm = document.getElementById('btnOkConfirm')
+
+
+    let tasks = [] 
+    let confirmAction = null 
+
+
+    function nowISO() {
+      return new Date().toISOString()
+    }
+    function formatDateISO(iso) {
+      const d = new Date(iso)
+      const pad = (n) => String(n).padStart(2,'0')
+      const dd = pad(d.getDate())
+      const mm = pad(d.getMonth()+1)
+      const yyyy = d.getFullYear()
+      const hh = pad(d.getHours())
+      const min = pad(d.getMinutes())
+      return `${dd}/${mm}/${yyyy} ${hh}:${min}`
+    }
+
+    function saveTasks() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks))
+    }
+    function loadTasks() {
+      const raw = localStorage.getItem(STORAGE_KEY)
+      tasks = raw ? JSON.parse(raw) : []
+    }
+
+    function renderTasks() {
+      const filter = filterStatus.value
+      const visible = tasks.filter(t => {
+        if (filter === 'all') return true
+        if (filter === 'pending') return t.status === 'pending'
+        return t.status === 'done'
+      })
+
+      tasksTbody.innerHTML = ''
+      if (visible.length === 0) {
+        emptyState.classList.remove('hidden')
+      } else {
+        emptyState.classList.add('hidden')
+      }
+
+      visible.forEach(task => {
+        const tr = document.createElement('tr')
+        tr.className = 'hover:bg-slate-50'
+
+        const tdTitle = document.createElement('td')
+        tdTitle.className = 'px-4 py-3 align-top w-40'
+        tdTitle.textContent = task.title
+
+        const tdDesc = document.createElement('td')
+        tdDesc.className = 'px-4 py-3'
+        tdDesc.textContent = task.desc || '-'
+
+        const tdDate = document.createElement('td')
+        tdDate.className = 'px-4 py-3 font-mono text-sm'
+        tdDate.textContent = formatDateISO(task.createdAt)
+
+        const tdStatus = document.createElement('td')
+        tdStatus.className = 'px-4 py-3'
+        const badge = document.createElement('span')
+        badge.className = 'inline-block px-2 py-1 text-sm rounded-full'
+        if (task.status === 'pending') {
+          badge.textContent = 'Pendente'
+          badge.classList.add('bg-yellow-100','text-yellow-800')
+        } else {
+          badge.textContent = 'Concluída'
+          badge.classList.add('bg-green-100','text-green-800')
+        }
+        tdStatus.appendChild(badge)
+
+        const tdActions = document.createElement('td')
+        tdActions.className = 'px-4 py-3'
+
+        const btnComplete = document.createElement('button')
+        btnComplete.className = 'mr-2 px-3 py-1 rounded border text-sm'
+        btnComplete.textContent = 'Concluir'
+        btnComplete.disabled = task.status === 'done'
+        if (task.status === 'done') btnComplete.classList.add('opacity-50','cursor-not-allowed')
+
+        btnComplete.addEventListener('click', () => openConfirm('complete', task.id))
+
+        const btnDelete = document.createElement('button')
+        btnDelete.className = 'px-3 py-1 rounded border text-sm text-red-600'
+        btnDelete.textContent = 'Excluir'
+        btnDelete.addEventListener('click', () => openConfirm('delete', task.id))
+
+        tdActions.appendChild(btnComplete)
+        tdActions.appendChild(btnDelete)
+
+        tr.appendChild(tdTitle)
+        tr.appendChild(tdDesc)
+        tr.appendChild(tdDate)
+        tr.appendChild(tdStatus)
+        tr.appendChild(tdActions)
+
+        tasksTbody.appendChild(tr)
+      })
+    }
+
+
+    function openNewModal() {
+      inputTitle.value = ''
+      inputDesc.value = ''
+      modalNew.classList.remove('hidden')
+      inputTitle.focus()
+    }
+    function closeNewModal() {
+      modalNew.classList.add('hidden')
+    }
+
+    function openConfirm(type, id) {
+      confirmAction = { type, id }
+      if (type === 'delete') {
+        confirmTitle.textContent = 'Excluir tarefa'
+        confirmMsg.textContent = 'Deseja realmente excluir esta tarefa?'
+        btnOkConfirm.textContent = 'Excluir'
+        btnOkConfirm.classList.remove('bg-green-600')
+        btnOkConfirm.classList.add('bg-red-600')
+      } else {
+        confirmTitle.textContent = 'Marcar como concluída'
+        confirmMsg.textContent = 'Deseja marcar esta tarefa como concluída?'
+        btnOkConfirm.textContent = 'Confirmar'
+        btnOkConfirm.classList.remove('bg-red-600')
+        btnOkConfirm.classList.add('bg-green-600')
+      }
+      modalConfirm.classList.remove('hidden')
+    }
+    function closeConfirm() {
+      confirmAction = null
+      modalConfirm.classList.add('hidden')
+    }
+
+
+    formNew.addEventListener('submit', (e) => {
+      e.preventDefault()
+      const title = inputTitle.value.trim()
+      const desc = inputDesc.value.trim()
+      if (!title) return alert('Título é obrigatório')
+
+      const task = {
+        id: crypto.randomUUID(),
+        title,
+        desc,
+        createdAt: nowISO(),
+        status: 'pending'
+      }
+      tasks.unshift(task)
+      saveTasks()
+      renderTasks()
+      closeNewModal()
+    })
+
+    btnCancelNew.addEventListener('click', closeNewModal)
+    btnNew.addEventListener('click', openNewModal)
+
+    btnCancelConfirm.addEventListener('click', closeConfirm)
+    btnOkConfirm.addEventListener('click', () => {
+      if (!confirmAction) return closeConfirm()
+      const { type, id } = confirmAction
+      if (type === 'delete') {
+        tasks = tasks.filter(t => t.id !== id)
+      } else if (type === 'complete') {
+        tasks = tasks.map(t => t.id === id ? { ...t, status: 'done' } : t)
+      }
+      saveTasks()
+      renderTasks()
+      closeConfirm()
+    })
+
+    filterStatus.addEventListener('change', renderTasks)
+
+    function startClock() {
+      const el = document.getElementById('clock')
+      function tick() {
+        const d = new Date()
+        const hh = String(d.getHours()).padStart(2,'0')
+        const mm = String(d.getMinutes()).padStart(2,'0')
+        const ss = String(d.getSeconds()).padStart(2,'0')
+        el.textContent = `${hh}:${mm}:${ss}`
+      }
+      tick()
+      setInterval(tick, 1000)
+    }
+
+
+    function init() {
+      loadTasks()
+      renderTasks()
+      startClock()
+
+
+      modalNew.addEventListener('click', (e) => { if (e.target === modalNew) closeNewModal() })
+      modalConfirm.addEventListener('click', (e) => { if (e.target === modalConfirm) closeConfirm() })
+
+
+      inputTitle.addEventListener('keydown', (e)=>{ if (e.key === 'Enter' && inputTitle.value.trim()) formNew.requestSubmit() })
+    }
+
+    init()
+  </script>
+</body>
+</html>
